@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org). Until 1.0, a minor version (0.x) may include breaking changes, so pin with "Up to Next Minor".
 
-## Unreleased
+## 0.2.2 (2026-11-28)
 
 - Crash reports: KSCrash's "unexplained" terminations of an app in the background, which are iOS reclaiming the app or the user swiping it away, not crashes, are deleted on the device instead of sent. Foreground kills and terminations with a real reason, such as hitting the memory limit, are still sent.
 - README: the crash query skips those terminations too, for apps on older versions of the kit that still send them.
