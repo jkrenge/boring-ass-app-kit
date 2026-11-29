@@ -14,7 +14,7 @@ One Swift package goes into every app you make. One small Python Worker on Cloud
 
 | Feature | How |
 |---|---|
-| **Crash reporting** | [KSCrash](https://github.com/kstenerud/KSCrash) catches signals, Mach and ObjC/C++ exceptions, hangs and watchdog kills. Its MetricKit monitor adds the crash reports the system collects itself. |
+| **Crash reporting** | [KSCrash](https://github.com/kstenerud/KSCrash) catches signals, Mach and ObjC/C++ exceptions, hangs and watchdog kills. Its MetricKit monitor adds the crash reports the system collects itself. KSCrash also files a Termination report when the last run ended without a clean exit. With the reason "unexplained" in the background, that's iOS reclaiming a suspended app or the user swiping it away, not a crash, so BoringKit deletes it on the device instead of sending it. The [crash query](#reading-your-data) also skips any that apps on kit 0.2.1 or older sent. |
 | **Usage analytics** | [aptabase-swift](https://github.com/aptabase/aptabase-swift) events and sessions, pointed at your Worker instead of Aptabase's cloud. |
 | **Handled errors** | `Aptabase.shared.trackError(error)` for the errors you catch but didn't expect. |
 | **User feedback** | `FeedbackView`, a ready-made SwiftUI sheet with an optional reply email, or `BoringKit.sendFeedback(_:)` for your own UI. |
@@ -174,7 +174,9 @@ FROM events e JOIN devices d ON d.id = e.device_id
 WHERE e.is_debug = 0 AND date(e.ts) > date('now', '-30 days')
 GROUP BY 1, 2 ORDER BY 1, 3 DESC;
 
--- latest crashes, release builds only, without MetricKit's second copy of crashes KSCrash already caught
+-- latest crashes, release builds only, without MetricKit's second copy of crashes KSCrash already caught,
+-- or "unexplained" terminations of an app in the background (iOS reclaiming it, or the user swiping it away;
+-- kit 0.2.1 and older sent these)
 SELECT c.id, d.bundle_id, c.received_at,
        json_extract(c.report, '$.system.CFBundleShortVersionString') AS version,
        json_extract(c.report, '$.report.monitor_id') AS source,
@@ -188,6 +190,9 @@ WHERE ifnull(json_extract(c.report, '$.system.build_type'), '') NOT IN ('debug',
                        WHERE k.device_id = c.device_id
                          AND json_extract(k.report, '$.report.run_id') = json_extract(c.report, '$.report.run_id')
                          AND ifnull(json_extract(k.report, '$.report.monitor_id'), '') <> 'MetricKit'))
+  AND NOT (json_extract(c.report, '$.report.monitor_id') = 'Termination'
+           AND json_extract(c.report, '$.crash.error.termination_reason') = 'unexplained'
+           AND json_extract(c.report, '$.system.application_stats.user_perceptible') = 0)
 ORDER BY c.id DESC LIMIT 20;
 
 -- handled errors by type

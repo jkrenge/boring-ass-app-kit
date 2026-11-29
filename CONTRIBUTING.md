@@ -7,7 +7,7 @@ Thanks for helping. This kit stays useful by staying small, so the best changes 
 | Path | What |
 |---|---|
 | `Package.swift`, `Sources/BoringKit/` | The Swift package apps depend on |
-| `Tests/BoringKitTests/` | Integration test that runs in the Simulator or on this Mac against a local Worker |
+| `Tests/BoringKitTests/` | Integration test that runs in the Simulator or on this Mac against a local Worker, plus unit tests |
 | `api/src/entry.py` | Worker routes and the glue to D1, Apple and rate limits |
 | `api/src/kit.py` | Pure helpers: request validation, tokens, JWT, version checks. Unit-tested with pytest. |
 | `api/migrations/` | D1 schema, one file per change |
