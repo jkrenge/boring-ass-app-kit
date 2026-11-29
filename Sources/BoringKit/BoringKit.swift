@@ -133,6 +133,10 @@ public enum BoringKit {
         guard let store = KSCrash.shared.reportStore, let api else { return }
         for id in store.reportIDs.map(\.int64Value) {
             guard let report = store.reportData(for: id)?.value else { continue }
+            if isBackgroundTermination(report) {
+                store.deleteReport(with: id)
+                continue
+            }
             guard let (_, status) = await send(api.appending(path: "v1/crashes"), body: report, token: token) else {
                 break  // offline: keep reports on disk for next launch
             }
@@ -142,6 +146,18 @@ public enum BoringKit {
         }
         // KSCrash's own sendAllReports deletes leftover per-launch folders; uploading by hand skips that
         Task.detached(priority: .background) { KSCrash.shared.reportStore?.cleanupOrphanedRunSidecars() }
+    }
+
+    /// KSCrash's report that the last run ended uncleanly in the background for no known reason:
+    /// iOS reclaiming the suspended app, or the user swiping it away. Normal lifecycle, not a crash.
+    nonisolated static func isBackgroundTermination(_ report: Data) -> Bool {
+        guard let json = try? JSONSerialization.jsonObject(with: report) as? [String: Any],
+              (json["report"] as? [String: Any])?["monitor_id"] as? String == "Termination",
+              let error = (json["crash"] as? [String: Any])?["error"] as? [String: Any],
+              error["termination_reason"] as? String == "unexplained",
+              let stats = (json["system"] as? [String: Any])?["application_stats"] as? [String: Any]
+        else { return false }
+        return stats["user_perceptible"] as? Bool == false
     }
 
     // MARK: - HTTP
