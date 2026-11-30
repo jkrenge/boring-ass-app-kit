@@ -115,7 +115,7 @@ To set it up by hand instead, follow the README's [Quick start](../README.md#2-a
 ## 4. Before you release
 
 - **Privacy policy, website and App Store description:** publish the new wording.
-- **App Store privacy label:** declare Crash Data, Performance Data, Product Interaction and Other Diagnostic Data, none of them linked to the user's identity. Add Email Address if you keep the optional email in the feedback form.
+- **App Store privacy label:** declare Crash Data, Performance Data, Product Interaction and Other Diagnostic Data, none of them linked to the user's identity. Add Email Address only if your own feedback form asks for one.
 - **Privacy manifest:** if the app's own `PrivacyInfo.xcprivacy` declares that it collects no data, add the same data types. KSCrash and Aptabase ship their own manifests.
 - **Update prompt:** once the release is live on the App Store, add the app's row to the `apps` table, as described in [Telling users about an update](../README.md#telling-users-about-an-update). A Mac app gets its own row. Do the same for every later release. TestFlight builds have no App Store link, so don't add a row for them.
 

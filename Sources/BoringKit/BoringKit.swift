@@ -29,11 +29,11 @@ public enum BoringKit {
         if let saved { startAnalytics(api, token: saved) }
         // Aptabase drops 401s silently, so check the token ourselves; a 401 clears it and we register again.
         // The same ping says whether a newer version is out. No ping on first launch: a fresh install is current.
-        let check = Task<AppUpdate?, Never> {
+        let check = Task<Pong?, Never> {
             guard let saved else { return nil }
             return await ping(saved)
         }
-        updateCheck = check
+        launchPing = check
         Task {
             _ = await check.value
             // shortcut: on first launch, events tracked before registration finishes are dropped
@@ -51,19 +51,25 @@ public enum BoringKit {
 
     /// The newer version the Worker offers (its `apps` table), or nil. Waits for the launch ping.
     /// `.updatePrompt()` uses this; call it directly for your own UI.
-    public static func availableUpdate() async -> AppUpdate? { await updateCheck?.value }
+    public static func availableUpdate() async -> AppUpdate? {
+        guard let update = await launchPing?.value?.update else { return nil }
+        // only ever send people to the App Store, whatever the Worker says
+        return update.url.scheme == "https" && update.url.host() == "apps.apple.com" ? update : nil
+    }
 
-    private static var updateCheck: Task<AppUpdate?, Never>?
+    private struct Pong: Decodable {
+        let update: AppUpdate?
+        let latestReply: String?  // older Workers don't send it
+    }
 
-    private static func ping(_ token: String) async -> AppUpdate? {
-        struct Pong: Decodable { let update: AppUpdate? }
+    private static var launchPing: Task<Pong?, Never>?
+
+    private static func ping(_ token: String) async -> Pong? {
         guard let api,
               let (data, status) = await send(api.appending(path: "v1/ping"), body: json(["version": shortVersion]), token: token),
               status == 200
         else { return nil }
-        let update = (try? JSONDecoder().decode(Pong.self, from: data))?.update
-        // only ever send people to the App Store, whatever the Worker says
-        return update?.url.scheme == "https" && update?.url.host() == "apps.apple.com" ? update : nil
+        return try? JSONDecoder().decode(Pong.self, from: data)
     }
 
     /// Sends feedback right away. `FeedbackView` uses this; call it directly for your own UI.
@@ -79,6 +85,36 @@ public enum BoringKit {
         if let email, !email.isEmpty { body["email"] = email }
         guard let status = await post("v1/feedback", json: body, token: token) else { return false }
         return (200..<300).contains(status)
+    }
+
+    /// Your replies to this device's feedback, newest first; empty when there are none or offline.
+    /// Replies this returns for the first time have `isNew` set, and count as read from then on.
+    /// `FeedbackView` shows them; call it directly for your own UI.
+    public static func feedbackReplies() async -> [FeedbackReply] {
+        struct Replies: Decodable { let replies: [FeedbackReply] }
+        guard let token = await deviceToken(), let api,
+              let (data, status) = await send(api.appending(path: "v1/replies"), body: json([:]), token: token),
+              status == 200,
+              var replies = (try? JSONDecoder().decode(Replies.self, from: data))?.replies
+        else { return [] }
+        let seen = seenReply
+        for i in replies.indices { replies[i].isNew = replies[i].repliedAt ?? "" > seen }
+        if let latest = replies.compactMap(\.repliedAt).max(), latest > seen { seenReply = latest }
+        return replies
+    }
+
+    /// Whether a reply came in that this device hasn't been shown yet. Learned from the launch ping, so it
+    /// needs no request of its own. `FeedbackButton` uses it; call it for your own badge.
+    // shortcut: a reply set while the app is running shows as unread from the next launch
+    public static func hasUnreadReply() async -> Bool {
+        guard let latest = await launchPing?.value?.latestReply else { return false }
+        return latest > seenReply
+    }
+
+    // replied_at of the newest reply shown, as SQLite's sortable "YYYY-MM-DD HH:MM:SS"
+    private static var seenReply: String {
+        get { UserDefaults.standard.string(forKey: "BoringKit.seenReply") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "BoringKit.seenReply") }
     }
 
     // MARK: - Device registration
@@ -232,6 +268,19 @@ public enum BoringKit {
             false
         #endif
     }
+}
+
+/// The developer's reply to a feedback message this device sent.
+public struct FeedbackReply: Decodable, Sendable, Identifiable {
+    public let id: Int
+    /// The feedback the user sent.
+    public let message: String
+    public let reply: String
+    /// True the first time `feedbackReplies()` returns this reply, or after you edit it.
+    public internal(set) var isNew = false
+    let repliedAt: String?
+
+    private enum CodingKeys: String, CodingKey { case id, message, reply, repliedAt }
 }
 
 /// A newer version of this app on the App Store.

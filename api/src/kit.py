@@ -14,6 +14,7 @@ LIMITS = {
     "/api/v0/error": 64_000,
     "/v1/crashes": 1_500_000,
     "/v1/feedback": 32_000,
+    "/v1/replies": 100,
 }
 
 MAX_DEPTH = 64

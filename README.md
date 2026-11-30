@@ -17,7 +17,7 @@ One Swift package goes into every app you make. One small Python Worker on Cloud
 | **Crash reporting** | [KSCrash](https://github.com/kstenerud/KSCrash) catches signals, Mach and ObjC/C++ exceptions, hangs and watchdog kills. Its MetricKit monitor adds the crash reports the system collects itself. KSCrash also files a Termination report when the last run ended without a clean exit. With the reason "unexplained" in the background, that's iOS reclaiming a suspended app or the user swiping it away, not a crash, so BoringKit deletes it on the device instead of sending it. The [crash query](#reading-your-data) also skips any that apps on kit 0.2.1 or older sent. |
 | **Usage analytics** | [aptabase-swift](https://github.com/aptabase/aptabase-swift) events and sessions, pointed at your Worker instead of Aptabase's cloud. |
 | **Handled errors** | `Aptabase.shared.trackError(error)` for the errors you catch but didn't expect. |
-| **User feedback** | `FeedbackView`, a ready-made SwiftUI sheet with an optional reply email, or `BoringKit.sendFeedback(_:)` for your own UI. |
+| **User feedback** | `FeedbackButton`, which opens `FeedbackView` and shows a dot while one of your replies is unread. The sheet shows your replies, so it asks for no email. Or `sendFeedback(_:)`, `feedbackReplies()` and `hasUnreadReply()` for your own UI. |
 | **Update prompt** | `.updatePrompt()` asks users on an old version to update and links to the App Store. You choose the version per app. |
 | **Device check** | Devices register once through Apple DeviceCheck, so the API only accepts genuine Apple devices. Each device and IP is rate-limited. |
 | **Your data, in SQL** | Everything lands in Cloudflare D1 (SQLite). Query it from the dashboard or the CLI. |
@@ -39,7 +39,7 @@ flowchart LR
 1. On first launch, `BoringKit.start(api:)` gets a DeviceCheck token from Apple and posts it to `POST /v1/register`. The Worker asks Apple whether the token is genuine, then hands back a random device token and stores only its hash.
 2. The app keeps that token in the Keychain (this device only) and sends it with every request. Requests without a known token get a 401.
 3. On each launch, `POST /v1/ping` checks the token and sends the app's version. The reply says whether a newer version is out. If the ping gets a 401, the app registers again.
-4. Aptabase sends events and errors to `/api/v0/events` and `/api/v0/error`, with the token in its `App-Key` header. Crash reports go to `/v1/crashes` on the next launch, and feedback goes to `/v1/feedback` right away.
+4. Aptabase sends events and errors to `/api/v0/events` and `/api/v0/error`, with the token in its `App-Key` header. Crash reports go to `/v1/crashes` on the next launch, and feedback goes to `/v1/feedback` right away. `FeedbackView` fetches your replies from `/v1/replies` when it opens.
 
 ## Requirements
 
@@ -129,9 +129,11 @@ Aptabase.shared.trackEvent("export_tapped", with: ["format": "pdf"])
 // an error you caught but didn't expect
 Aptabase.shared.trackError(error)
 
-// feedback
-.sheet(isPresented: $showFeedback) { FeedbackView() }
-let sent = await BoringKit.sendFeedback("Love it", email: nil)
+// feedback: a button with a dot while a reply is unread, which opens the sheet
+FeedbackButton()
+.sheet(isPresented: $showFeedback) { FeedbackView() }   // or present the sheet yourself
+let sent = await BoringKit.sendFeedback("Love it")
+let unread = await BoringKit.hasUnreadReply()            // for your own badge
 
 // update prompt, or your own UI
 ContentView().updatePrompt()
@@ -198,10 +200,20 @@ ORDER BY c.id DESC LIMIT 20;
 -- handled errors by type
 SELECT type, count(*) AS n, max(received_at) AS last_seen FROM errors WHERE is_debug = 0 GROUP BY type ORDER BY n DESC;
 
--- feedback
-SELECT f.received_at, d.bundle_id, f.message, f.email, f.meta
-FROM feedback f JOIN devices d ON d.id = f.device_id ORDER BY f.id DESC;
+-- feedback, unanswered first
+SELECT f.id, f.received_at, d.bundle_id, f.message, f.reply, f.email, f.meta
+FROM feedback f JOIN devices d ON d.id = f.device_id ORDER BY f.reply IS NOT NULL, f.id DESC;
 ```
+
+### Replying to feedback
+
+Set a reply on the feedback row. The app that sent it learns about the reply on its next launch, shows a dot on `FeedbackButton`, and shows the reply at the top of `FeedbackView`. A trigger sets `replied_at`, and editing a reply marks it new again. No email and no deploy needed:
+
+```bash
+cd api && uv run pywrangler d1 execute boring-api --remote --command "UPDATE feedback SET reply = 'Thanks, fixed in 1.5' WHERE id = 42"
+```
+
+A reply reaches only the device that sent the feedback, and only while it keeps its device token. Reinstalling usually keeps it, a new phone doesn't.
 
 In release builds, your own code shows up in crash stacks as raw addresses. Symbolicate them with the build's dSYM:
 `atos -o MyApp.app.dSYM/Contents/Resources/DWARF/MyApp -l <load address> <address>`.
@@ -242,8 +254,8 @@ Everything specific to your deployment lives outside the code: app versions in D
 ## Privacy
 
 - **No user identity.** Each install gets a random token, and the Worker stores only its sha256. There's no advertising ID and no account ID. The Worker uses IP addresses for rate limiting and never writes them to D1. Cloudflare's own Worker logs, which `wrangler.jsonc` turns on, keep request details for a few days.
-- **What's stored:** events with their props, plus device model, OS, locale and app version; crash reports; handled errors; and feedback, with an email only if the user typed one.
-- **App Store privacy label:** declare Crash Data, Performance Data, Product Interaction and Other Diagnostic Data, none of them linked to the user's identity. If you keep the optional feedback email, also declare Email Address. KSCrash and Aptabase ship their own privacy manifests.
+- **What's stored:** events with their props, plus device model, OS, locale and app version; crash reports; handled errors; and feedback with your replies, plus an email only if your own UI passes one to `sendFeedback`.
+- **App Store privacy label:** declare Crash Data, Performance Data, Product Interaction and Other Diagnostic Data, none of them linked to the user's identity. If your own feedback UI asks for an email, also declare Email Address. KSCrash and Aptabase ship their own privacy manifests.
 
 ## Security model
 
@@ -257,16 +269,16 @@ The Simulator can't make DeviceCheck tokens. With `ALLOW_UNATTESTED=true`, the W
 
 On your own domain, Cloudflare's WAF can drop junk before it reaches the Worker, so it never counts against your Worker or D1 quotas. WAF rules don't apply to `workers.dev`, which is why `API_DOMAIN` turns it off. The free plan includes both of these rules:
 
-1. **Custom rule** (Security → WAF → Custom rules) with the action **Block**. It blocks anything that isn't one of the kit's six API calls, and any call except registration that has no device token. The kit's apps never send either. Replace `api.example.com` with your API's hostname, so the rule leaves the rest of your domain alone:
+1. **Custom rule** (Security → WAF → Custom rules) with the action **Block**. It blocks anything that isn't one of the kit's seven API calls, and any call except registration that has no device token. The kit's apps never send either. Replace `api.example.com` with your API's hostname, so the rule leaves the rest of your domain alone:
    ```
    http.host eq "api.example.com" and (
-     not (http.request.method eq "POST" and http.request.uri.path in {"/v1/register" "/v1/ping" "/api/v0/events" "/api/v0/error" "/v1/crashes" "/v1/feedback"})
+     not (http.request.method eq "POST" and http.request.uri.path in {"/v1/register" "/v1/ping" "/api/v0/events" "/api/v0/error" "/v1/crashes" "/v1/feedback" "/v1/replies"})
      or (http.request.uri.path ne "/v1/register"
          and not any(lower(http.request.headers.names[*])[*] eq "authorization")
          and not any(lower(http.request.headers.names[*])[*] eq "app-key"))
    )
    ```
-2. **Rate limiting rule** (Security → WAF → Rate limiting rules). On the free plan it can only match the path, and it counts per IP over 10 seconds. Match `http.request.uri.path in {"/v1/register" "/v1/ping" "/api/v0/events" "/api/v0/error" "/v1/crashes" "/v1/feedback"}`, and block for 10 seconds at about 100 requests. Many phone users can share one IP behind their carrier's NAT, so keep the limit generous.
+2. **Rate limiting rule** (Security → WAF → Rate limiting rules). On the free plan it can only match the path, and it counts per IP over 10 seconds. Match `http.request.uri.path in {"/v1/register" "/v1/ping" "/api/v0/events" "/api/v0/error" "/v1/crashes" "/v1/feedback" "/v1/replies"}`, and block for 10 seconds at about 100 requests. Many phone users can share one IP behind their carrier's NAT, so keep the limit generous.
 
 Leave **Bot Fight Mode** off on the domain that serves the API. It challenges requests in a way a native app can't answer, it applies to the whole domain, and on the free plan no rule can exempt the API from it. DeviceCheck already does that job here.
 

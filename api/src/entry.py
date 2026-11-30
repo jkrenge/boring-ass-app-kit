@@ -63,7 +63,15 @@ class Default(WorkerEntrypoint):
                         " JOIN apps a ON a.bundle_id = d.bundle_id AND a.platform = d.platform WHERE d.id = ?",
                         device_id,
                     ).first()
-                    return Response.json({"ok": True, "update": kit.update_for(app, data)})
+                    # when the newest reply to this device's feedback was set, so the app can show it as unread
+                    latest = await self.sql(
+                        "SELECT max(replied_at) AS r FROM feedback WHERE device_id = ?", device_id,
+                    ).first("r")
+                    return Response.json({
+                        "ok": True,
+                        "update": kit.update_for(app, data),
+                        "latestReply": latest if isinstance(latest, str) else None,
+                    })
                 case "/api/v0/events":
                     await self.save_events(device_id, kit.parse_events(data))
                 case "/api/v0/error":
@@ -81,6 +89,17 @@ class Default(WorkerEntrypoint):
                         "INSERT INTO feedback (device_id, message, email, meta) VALUES (?, ?, ?, ?)",
                         device_id, f["message"], f["email"], kit.dumps(f["meta"]),
                     ).run()
+                case "/v1/replies":
+                    # the device's own feedback that has a reply, newest reply first; SQLite builds the JSON.
+                    # Never the email: the app only gets back what it sent plus your reply.
+                    replies = await self.sql(
+                        "SELECT json_group_array(json_object("
+                        "'id', id, 'message', message, 'reply', reply, 'repliedAt', replied_at))"
+                        " AS r FROM (SELECT id, message, reply, replied_at FROM feedback"
+                        " WHERE device_id = ? AND reply IS NOT NULL ORDER BY replied_at DESC, id DESC LIMIT 50)",
+                        device_id,
+                    ).first("r")
+                    return Response(f'{{"replies":{replies}}}', headers={"content-type": "application/json"})
         except ValueError as e:  # also catches json.JSONDecodeError
             return error(400, str(e))
         return Response.json({"ok": True})

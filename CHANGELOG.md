@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org). Until 1.0, a minor version (0.x) may include breaking changes, so pin with "Up to Next Minor".
 
+## Unreleased
+
+- Worker: feedback replies. Migration `0003` adds `reply` and `replied_at` to `feedback`, the new `/v1/replies` returns a device's replies, and the launch ping says when its newest reply was set. Update your Worker before the package; the deploy workflow applies the migration. A WAF custom rule on your own domain must allow `/v1/replies` too. Old app versions are unaffected.
+- Feedback replies: set `reply` on a feedback row in D1 and the app shows it at the top of `FeedbackView`. `BoringKit.feedbackReplies()` returns them for your own UI.
+- `FeedbackButton`, which opens `FeedbackView` and shows a dot while a reply is unread, and `BoringKit.hasUnreadReply()` for your own badge.
+- `FeedbackView` no longer asks for an email address. `sendFeedback(_:email:)` still accepts one.
+
 ## 0.2.2 (2026-11-28)
 
 - Crash reports: KSCrash's "unexplained" terminations of an app in the background, which are iOS reclaiming the app or the user swiping it away, not crashes, are deleted on the device instead of sent. Foreground kills and terminations with a real reason, such as hitting the memory limit, are still sent.

@@ -4,7 +4,7 @@ import SwiftUI
 public struct FeedbackView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var message = ""
-    @State private var email = ""
+    @State private var replies: [FeedbackReply] = []
     @State private var sending = false
     @State private var failed = false
 
@@ -17,21 +17,37 @@ public struct FeedbackView: View {
     public var body: some View {
         NavigationStack {
             Form {
-                Section("What's on your mind?") {
+                // replies first: someone coming back to the sheet is usually here to read one
+                if !replies.isEmpty {
+                    Section("Replies") {
+                        ForEach(replies) { r in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    if r.isNew {
+                                        Circle().fill(.tint).frame(width: 8, height: 8)
+                                            .accessibilityLabel("New")
+                                    }
+                                    Text(r.reply).fontWeight(r.isNew ? .semibold : .regular)
+                                }
+                                Text(r.message)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                    .accessibilityLabel("In reply to: \(r.message)")
+                            }
+                            .padding(.vertical, 2)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                Section {
                     TextEditor(text: $message)
                         .frame(minHeight: 160)
                         .accessibilityLabel("Feedback")
-                }
-                Section {
-                    TextField("Email (optional)", text: $email)
-                        .textContentType(.emailAddress)
-                        #if os(iOS)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                        #endif
-                        .autocorrectionDisabled()
+                } header: {
+                    Text("What's on your mind?")
                 } footer: {
-                    Text("Only if you'd like a reply.")
+                    Text("Replies show up here.")
                 }
                 if failed {
                     Section {
@@ -44,6 +60,7 @@ public struct FeedbackView: View {
                 }
             }
             .formStyle(.grouped)  // the iOS look; a Mac would lay the form out like a settings pane
+            .task { replies = await BoringKit.feedbackReplies() }
             .navigationTitle("Feedback")
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -68,7 +85,7 @@ public struct FeedbackView: View {
     private func send() async {
         sending = true
         failed = false
-        let sent = await BoringKit.sendFeedback(message, email: email.trimmingCharacters(in: .whitespaces))
+        let sent = await BoringKit.sendFeedback(message)
         sending = false
         if sent { dismiss() } else { failed = true }
     }

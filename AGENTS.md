@@ -96,16 +96,13 @@ Skip expected errors like user cancellation or `CancellationError`. `trackError`
 
 ### 5. Offer feedback
 
-Add an entry point, such as a "Send Feedback" row in settings or a menu item:
+Add an entry point, such as a row in settings or a menu item. `FeedbackButton` opens the sheet and shows a dot while a reply is unread:
 
 ```swift
-@State private var showFeedback = false
-
-Button("Send Feedback") { showFeedback = true }
-    .sheet(isPresented: $showFeedback) { FeedbackView() }
+FeedbackButton()   // or FeedbackButton("Contact Us")
 ```
 
-For your own UI, `await BoringKit.sendFeedback(message, email: optionalEmail)` returns `true` once the message is sent.
+`FeedbackView` asks for no email: it shows the developer's replies, which they set in D1 (see "Replying to feedback" in the README). To present the sheet yourself, use `.sheet(isPresented: $showFeedback) { FeedbackView() }`. For a badge elsewhere, such as on a Settings tab, use `await BoringKit.hasUnreadReply()`; it costs no request. For your own UI, `await BoringKit.sendFeedback(message)` returns `true` once the message is sent, and `await BoringKit.feedbackReplies()` returns the replies, with `isNew` on ones not shown before.
 
 ### 6. Update prompt
 
@@ -116,7 +113,7 @@ The prompt only appears for apps that have a row in the `apps` table of the user
 ### 7. Finish up
 
 - Build the app. The kit adds no warnings.
-- Tell the user what to declare in the App Store privacy label: Crash Data, Performance Data, Product Interaction and Other Diagnostic Data, none linked to the user's identity. Add Email Address if they keep the optional feedback email. KSCrash and Aptabase ship their own privacy manifests.
+- Tell the user what to declare in the App Store privacy label: Crash Data, Performance Data, Product Interaction and Other Diagnostic Data, none linked to the user's identity. Add Email Address only if their own feedback UI asks for one. KSCrash and Aptabase ship their own privacy manifests.
 - Find every claim that the app collects nothing, has no analytics or crash reporting, talks to no server or uses no third-party code: its privacy policy, website, README, App Store text, contributor rules and `PrivacyInfo.xcprivacy`. Propose new wording, saying the app sends crash reports, usage events and feedback to the developer's own server, and get the user's OK before committing it.
 - Add a short note to the app's own `AGENTS.md` or `CLAUDE.md` so future sessions keep using the kit. For example: *"Analytics: `Aptabase.shared.trackEvent` (via BoringKit), no personal data in props. Unexpected errors: `Aptabase.shared.trackError`. Feedback: `FeedbackView`."*
 
@@ -133,7 +130,10 @@ The prompt only appears for apps that have a row in the `apps` table of the user
 | `BoringKit.start(api: URL)` | Installs crash reporting, registers the device, starts analytics, uploads pending crash reports, checks for updates. |
 | `BoringKit.sendFeedback(_ message: String, email: String? = nil) async -> Bool` | Sends feedback right away. |
 | `BoringKit.availableUpdate() async -> AppUpdate?` | The newer version the Worker offers, if any. Waits for the launch ping. |
-| `FeedbackView()` | A SwiftUI feedback sheet. |
+| `BoringKit.feedbackReplies() async -> [FeedbackReply]` | The developer's replies to this device's feedback, newest first, and marks them read. |
+| `BoringKit.hasUnreadReply() async -> Bool` | Whether a reply is waiting. Waits for the launch ping. |
+| `FeedbackButton(_ title:)` | A button that opens `FeedbackView`, with a dot while a reply is unread. |
+| `FeedbackView()` | A SwiftUI feedback sheet that also shows replies. |
 | `View.updatePrompt()` | An alert offering the update, shown once per launch. |
 | `Aptabase.shared.trackEvent(_:with:)` | Re-exported from aptabase-swift. |
 | `Aptabase.shared.trackError(_:)` | Re-exported. Sends a handled error. |
