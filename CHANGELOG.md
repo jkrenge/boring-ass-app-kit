@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org). Until 1.0, a minor version (0.x) may include breaking changes, so pin with "Up to Next Minor".
 
-## Unreleased
+## 0.3.0 (2026-11-29)
 
 - Worker: feedback replies. Migration `0003` adds `reply` and `replied_at` to `feedback`, the new `/v1/replies` returns a device's replies, and the launch ping says when its newest reply was set. Update your Worker before the package; the deploy workflow applies the migration. A WAF custom rule on your own domain must allow `/v1/replies` too. Old app versions are unaffected.
 - Feedback replies: set `reply` on a feedback row in D1 and the app shows it at the top of `FeedbackView`. `BoringKit.feedbackReplies()` returns them for your own UI.
