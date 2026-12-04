@@ -4,15 +4,16 @@ import Testing
 @testable import BoringKit
 
 @Test(arguments: [
-    ("unexplained", false, true),   // reclaimed or swiped away in the background: dropped
-    ("unexplained", true, false),   // killed in the foreground: kept
-    ("memory_limit", false, false), // a real reason: kept
+    ("unexplained", false, false, true),   // reclaimed or swiped away in the background: dropped
+    ("unexplained", true, false, true),    // background launch killed in startup, never foreground: dropped
+    ("unexplained", true, true, false),    // killed in the foreground: kept
+    ("memory_limit", false, false, false), // a real reason: kept
 ])
-func dropsOnlyBackgroundUnexplainedTerminations(reason: String, perceptible: Bool, dropped: Bool) {
+func dropsOnlyBackgroundUnexplainedTerminations(reason: String, perceptible: Bool, foreground: Bool, dropped: Bool) {
     let report = """
         {"report":{"monitor_id":"Termination"},
          "crash":{"error":{"type":"termination","termination_reason":"\(reason)"}},
-         "system":{"application_stats":{"user_perceptible":\(perceptible)}}}
+         "system":{"application_stats":{"user_perceptible":\(perceptible),"application_in_foreground":\(foreground)}}}
         """
     #expect(BoringKit.isBackgroundTermination(Data(report.utf8)) == dropped)
 }

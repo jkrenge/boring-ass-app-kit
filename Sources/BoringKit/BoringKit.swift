@@ -185,7 +185,8 @@ public enum BoringKit {
     }
 
     /// KSCrash's report that the last run ended uncleanly in the background for no known reason:
-    /// iOS reclaiming the suspended app, or the user swiping it away. Normal lifecycle, not a crash.
+    /// iOS reclaiming the suspended app, the user swiping it away, or iOS ending a background launch
+    /// (push, refresh, prewarm) that never reached the foreground. Normal lifecycle, not a crash.
     nonisolated static func isBackgroundTermination(_ report: Data) -> Bool {
         guard let json = try? JSONSerialization.jsonObject(with: report) as? [String: Any],
               (json["report"] as? [String: Any])?["monitor_id"] as? String == "Termination",
@@ -193,7 +194,8 @@ public enum BoringKit {
               error["termination_reason"] as? String == "unexplained",
               let stats = (json["system"] as? [String: Any])?["application_stats"] as? [String: Any]
         else { return false }
-        return stats["user_perceptible"] as? Bool == false
+        // KSCrash counts the startup state as perceptible, so a background launch needs the foreground flag
+        return stats["user_perceptible"] as? Bool == false || stats["application_in_foreground"] as? Bool == false
     }
 
     // MARK: - HTTP

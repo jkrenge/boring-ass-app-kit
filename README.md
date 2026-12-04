@@ -14,7 +14,7 @@ One Swift package goes into every app you make. One small Python Worker on Cloud
 
 | Feature | How |
 |---|---|
-| **Crash reporting** | [KSCrash](https://github.com/kstenerud/KSCrash) catches signals, Mach and ObjC/C++ exceptions, hangs and watchdog kills. Its MetricKit monitor adds the crash reports the system collects itself. KSCrash also files a Termination report when the last run ended without a clean exit. With the reason "unexplained" in the background, that's iOS reclaiming a suspended app or the user swiping it away, not a crash, so BoringKit deletes it on the device instead of sending it. The [crash query](#reading-your-data) also skips any that apps on kit 0.2.1 or older sent. |
+| **Crash reporting** | [KSCrash](https://github.com/kstenerud/KSCrash) catches signals, Mach and ObjC/C++ exceptions, hangs and watchdog kills. Its MetricKit monitor adds the crash reports the system collects itself. KSCrash also files a Termination report when the last run ended without a clean exit. With the reason "unexplained" in the background, that's iOS reclaiming a suspended app, the user swiping it away, or iOS ending a background launch, not a crash, so BoringKit deletes it on the device instead of sending it. The [crash query](#reading-your-data) also skips any that older versions of the kit sent. |
 | **Usage analytics** | [aptabase-swift](https://github.com/aptabase/aptabase-swift) events and sessions, pointed at your Worker instead of Aptabase's cloud. |
 | **Handled errors** | `Aptabase.shared.trackError(error)` for the errors you catch but didn't expect. |
 | **User feedback** | `FeedbackButton`, which opens `FeedbackView` and shows a dot while one of your replies is unread. The sheet shows your replies, so it asks for no email. Or `sendFeedback(_:)`, `feedbackReplies()` and `hasUnreadReply()` for your own UI. |
@@ -177,8 +177,8 @@ WHERE e.is_debug = 0 AND date(e.ts) > date('now', '-30 days')
 GROUP BY 1, 2 ORDER BY 1, 3 DESC;
 
 -- latest crashes, release builds only, without MetricKit's second copy of crashes KSCrash already caught,
--- or "unexplained" terminations of an app in the background (iOS reclaiming it, or the user swiping it away;
--- kit 0.2.1 and older sent these)
+-- or "unexplained" terminations of an app in the background (iOS reclaiming it, the user swiping it away, or iOS
+-- ending a background launch that never reached the foreground; older versions of the kit sent these)
 SELECT c.id, d.bundle_id, c.received_at,
        json_extract(c.report, '$.system.CFBundleShortVersionString') AS version,
        json_extract(c.report, '$.report.monitor_id') AS source,
@@ -194,7 +194,8 @@ WHERE ifnull(json_extract(c.report, '$.system.build_type'), '') NOT IN ('debug',
                          AND ifnull(json_extract(k.report, '$.report.monitor_id'), '') <> 'MetricKit'))
   AND NOT (json_extract(c.report, '$.report.monitor_id') = 'Termination'
            AND json_extract(c.report, '$.crash.error.termination_reason') = 'unexplained'
-           AND json_extract(c.report, '$.system.application_stats.user_perceptible') = 0)
+           AND (json_extract(c.report, '$.system.application_stats.user_perceptible') = 0
+                OR json_extract(c.report, '$.system.application_stats.application_in_foreground') = 0))
 ORDER BY c.id DESC LIMIT 20;
 
 -- handled errors by type
