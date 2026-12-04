@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org). Until 1.0, a minor version (0.x) may include breaking changes, so pin with "Up to Next Minor".
 
-## Unreleased
+## 0.3.1 (2026-12-04)
 
 - Crash reports: "unexplained" terminations of a background launch that never reached the foreground (a push, a background refresh or a prewarm that iOS ended) are deleted on the device too. KSCrash marks its startup state as visible to the user, so 0.3.0 and older sent these. The README's crash query skips them as well.
 
